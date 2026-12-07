@@ -1,0 +1,384 @@
+---
+title: "Análise exploratória do desempenho em Língua Portuguesa"
+subtitle: "Trabalho prático de Análise Exploratória de Dados"
+author:
+  - "Nathalia Monteiro Seixas"
+  - "Paulo Felipe Costa de Sousa"
+lang: pt-BR
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: show
+    theme: cosmo
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+  freeze: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(fig.width = 8, fig.height = 5, dpi = 120,
+                      fig.align = "center", out.width = "90%")
+options(width = 100, scipen = 999)
+if (!requireNamespace("ggplot2", quietly = TRUE)) {
+  stop("Instale ggplot2 antes de renderizar: install.packages('ggplot2')")
+}
+library(ggplot2)
+dados_brutos <- read.csv("student-por.csv", sep = ";", stringsAsFactors = FALSE,
+                         na.strings = c("", "NA"), check.names = FALSE)
+dados <- dados_brutos
+qualitativas <- c("school", "sex", "address", "famsize", "Pstatus", "Mjob",
+                  "Fjob", "reason", "guardian", "schoolsup", "famsup", "paid",
+                  "activities", "nursery", "higher", "internet", "romantic")
+ordinais <- c("Medu", "Fedu", "traveltime", "studytime", "failures", "famrel",
+              "freetime", "goout", "Dalc", "Walc", "health")
+for (v in qualitativas) dados[[v]] <- factor(dados[[v]])
+for (v in c("age", "absences", "G1", "G2", "G3", ordinais))
+  dados[[v]] <- as.numeric(dados[[v]])
+N <- nrow(dados)
+```
+
+# Apresentação
+
+Este relatório descreve o conjunto **Student Performance** para a disciplina de Língua Portuguesa. O objetivo é explorar distribuições e associações observadas, usando tabelas, medidas e gráficos. As análises são descritivas: uma associação não demonstra causa e efeito, e as conclusões se limitam aos estudantes representados neste banco.
+
+O arquivo analisado é `student-por.csv`, que contém uma linha por estudante. As notas `G1`, `G2` e `G3` representam, respectivamente, o primeiro período, o segundo período e a nota final. A base original é do repositório UCI Machine Learning, conjunto Student Performance.
+
+# 1. Conhecimento e organização dos dados
+
+## Estrutura
+
+```{r}
+data.frame(item = c("Observações", "Variáveis"),
+           quantidade = c(nrow(dados), ncol(dados)))
+```
+
+Cada linha representa um estudante e cada coluna uma característica. A unidade de análise é, portanto, o estudante.
+
+## Variáveis selecionadas e classificação
+
+As variáveis qualitativas nominais não têm ordem natural; as ordinais têm categorias ordenadas. As notas são números inteiros na escala de 0 a 20: são quantitativas discretas, embora possam ser resumidas numericamente. `age` e `absences` também são discretas.
+
+```{r}
+catalogo <- data.frame(
+  variavel = c("school", "address", "sex", "studytime", "age", "absences", "G1", "G2", "G3"),
+  significado = c("Escola (GP ou MS)", "Residência urbana ou rural", "Sexo registrado na base",
+                  "Tempo semanal de estudo (categoria ordenada)", "Idade em anos",
+                  "Número de faltas", "Nota do primeiro período", "Nota do segundo período",
+                  "Nota final em Português"),
+  classificacao = c("Qualitativa nominal", "Qualitativa nominal", "Qualitativa nominal",
+                    "Qualitativa ordinal", "Quantitativa discreta", "Quantitativa discreta",
+                    "Quantitativa discreta", "Quantitativa discreta", "Quantitativa discreta"),
+  unidade_escala = c("categorias", "categorias", "categorias", "categorias ordenadas de 1 a 4",
+                     "anos", "contagem", "pontos (0 a 20)", "pontos (0 a 20)", "pontos (0 a 20)"))
+knitr::kable(catalogo, caption = "Descrição e classificação das variáveis usadas")
+```
+
+## Verificação da qualidade
+
+```{r}
+ausentes <- data.frame(variavel = names(dados),
+                       ausentes = vapply(dados, function(x) sum(is.na(x)), numeric(1)))
+knitr::kable(ausentes, caption = "Valores ausentes por variável")
+```
+
+```{r}
+validacoes <- data.frame(
+  verificacao = c("Idade entre 15 e 22 anos", "Faltas não negativas", "G1, G2 e G3 entre 0 e 20",
+                  "Categorias de school", "Duplicatas de linhas"),
+  casos = c(sum(dados$age < 15 | dados$age > 22, na.rm = TRUE),
+            sum(dados$absences < 0, na.rm = TRUE),
+            sum(dados$G1 < 0 | dados$G1 > 20 | dados$G2 < 0 | dados$G2 > 20 |
+                  dados$G3 < 0 | dados$G3 > 20, na.rm = TRUE),
+            sum(!dados$school %in% c("GP", "MS"), na.rm = TRUE),
+            sum(duplicated(dados_brutos)))
+)
+knitr::kable(validacoes, caption = "Checagens básicas de consistência")
+```
+
+As verificações acima usam limites e categorias documentados para este conjunto. Uma linha repetida pode representar dois estudantes com respostas iguais; por isso, duplicatas são reportadas e não removidas automaticamente. Não foram alteradas observações sem justificativa.
+
+# 2. Análise univariada de G3
+
+## Distribuição de frequências
+
+Para facilitar a leitura, as notas são agrupadas em faixas de quatro pontos. A tabela mantém a frequência absoluta e também apresenta as proporções relativas e percentuais.
+
+```{r}
+faixas <- cut(dados$G3, breaks = c(-1, 4, 8, 12, 16, 20),
+              labels = c("0–4", "5–8", "9–12", "13–16", "17–20"), right = TRUE)
+tab_g3 <- as.data.frame(table(faixas), stringsAsFactors = FALSE)
+names(tab_g3) <- c("Faixa de G3", "Frequência absoluta")
+tab_g3[["Frequência relativa"]] <- tab_g3[["Frequência absoluta"]] /
+  sum(tab_g3[["Frequência absoluta"]])
+tab_g3[["Percentual"]] <- 100 * tab_g3[["Frequência relativa"]]
+knitr::kable(tab_g3, digits = 3, caption = "Distribuição de frequência da nota final")
+```
+
+## Medidas resumo
+
+```{r}
+x <- dados$G3
+medidas_g3 <- data.frame(
+  medida = c("Média", "Mediana", "Primeiro quartil (Q1)", "Terceiro quartil (Q3)",
+             "Desvio padrão amostral", "Amplitude interquartil", "Mínimo", "Máximo", "Coeficiente de variação (%)"),
+  valor = c(mean(x), median(x), unname(quantile(x, .25)), unname(quantile(x, .75)),
+            sd(x), IQR(x), min(x), max(x), 100 * sd(x) / mean(x)))
+knitr::kable(medidas_g3, digits = 2, caption = "Medidas descritivas de G3")
+```
+
+## Gráficos e interpretação
+
+```{r}
+ggplot(dados, aes(x = G3)) +
+  geom_histogram(binwidth = 1, boundary = -0.5, color = "white", fill = "#2878B5") +
+  scale_x_continuous(breaks = seq(0, 20, 2), limits = c(-0.5, 20.5)) +
+  labs(x = "Nota final (G3, pontos)", y = "Número de estudantes",
+       title = "Distribuição das notas finais") + theme_minimal()
+```
+
+```{r}
+ggplot(dados, aes(y = G3)) + geom_boxplot(fill = "#62A87C", width = .35) +
+  scale_y_continuous(breaks = seq(0, 20, 2), limits = c(-.5, 20.5)) +
+  labs(x = NULL, y = "Nota final (G3, pontos)", title = "Resumo da distribuição de G3") +
+  theme_minimal()
+```
+
+A nota média é **`r round(mean(x), 2)`** pontos e a mediana é **`r median(x)`**. `r if (mean(x) > median(x)) "A média acima da mediana sugere influência de valores mais altos e possível assimetria à direita; essa leitura deve ser conferida no histograma." else if (mean(x) < median(x)) "A média abaixo da mediana sugere influência de valores mais baixos e possível assimetria à esquerda; essa leitura deve ser conferida no histograma." else "Média e mediana coincidem, embora isso, isoladamente, não prove simetria."` O intervalo interquartil vai de **`r unname(quantile(x,.25))`** a **`r unname(quantile(x,.75))`** pontos. Pelo critério de 1,5 IQR, há **`r sum(x < quantile(x,.25)-1.5*IQR(x) | x > quantile(x,.75)+1.5*IQR(x))`** observações potencialmente atípicas. Esse critério sinaliza valores para inspeção, não erros de registro.
+
+# 3. Associação entre variáveis qualitativas
+
+Consideramos `school` (escola) e `address` (residência urbana ou rural). A tabela apresenta contagens conjuntas e marginais.
+
+```{r}
+tab_school_address <- table(dados$school, dados$address)
+knitr::kable(addmargins(tab_school_address), caption = "Tabela de contingência: escola por residência")
+```
+
+Para comparar a composição residencial entre escolas, usamos percentuais por linha: cada linha representa uma escola e soma 100%.
+
+```{r}
+prop_linha <- prop.table(tab_school_address, margin = 1)
+knitr::kable(round(100 * prop_linha, 1), caption = "Percentual de residência dentro de cada escola (linha)")
+```
+
+```{r}
+plot_df <- as.data.frame(prop_linha)
+ggplot(plot_df, aes(x = Var1, y = Freq, fill = Var2)) +
+  geom_col(position = "fill") + scale_y_continuous(labels = scales::percent) +
+  labs(x = "Escola", y = "Proporção dentro da escola", fill = "Residência",
+       title = "Composição residencial por escola") + theme_minimal()
+```
+
+O gráfico de barras proporcionais facilita comparar as composições mesmo quando os tamanhos das escolas diferem. A medida de associação usada é o V de Cramér, que varia de 0 (sem associação na tabela) a 1 (associação máxima).
+
+```{r}
+esperadas <- outer(rowSums(tab_school_address), colSums(tab_school_address)) /
+  sum(tab_school_address)
+qui_quadrado_descritivo <- sum((tab_school_address - esperadas)^2 / esperadas)
+v_cramer <- sqrt(qui_quadrado_descritivo /
+                   (sum(tab_school_address) * min(nrow(tab_school_address)-1, ncol(tab_school_address)-1)))
+data.frame(medida = "V de Cramér", valor = v_cramer)
+```
+
+O V de Cramér observado é **`r round(v_cramer, 3)`**. A composição residencial entre as escolas `r if(v_cramer < .1) "parece pouco diferente" else if(v_cramer < .3) "apresenta diferença de intensidade descritiva pequena" else if(v_cramer < .5) "apresenta diferença descritiva moderada" else "apresenta diferença descritiva acentuada"`. Essa descrição deve ser lida junto às proporções da tabela; não representa uma conclusão causal.
+
+# 4. Associação entre duas variáveis quantitativas
+
+O diagrama relaciona a nota do primeiro período (`G1`) com a nota final (`G3`). Os pontos podem se sobrepor porque as notas são inteiras.
+
+```{r}
+ggplot(dados, aes(x = G1, y = G3)) +
+  geom_jitter(width = .12, height = .12, alpha = .35, color = "#2878B5") +
+  geom_smooth(method = "lm", se = FALSE, color = "#C44E52") +
+  scale_x_continuous(breaks = seq(0,20,2), limits = c(-.5,20.5)) +
+  scale_y_continuous(breaks = seq(0,20,2), limits = c(-.5,20.5)) +
+  labs(x = "Nota do primeiro período (G1)", y = "Nota final (G3)",
+       title = "Associação entre G1 e G3", subtitle = "Linha apenas como guia descritivo") +
+  theme_minimal()
+```
+
+```{r}
+assoc <- data.frame(
+  medida = c("Covariância amostral", "Correlação de Pearson", "Correlação de Spearman"),
+  valor = c(cov(dados$G1, dados$G3), cor(dados$G1, dados$G3, method = "pearson"),
+            cor(dados$G1, dados$G3, method = "spearman")))
+knitr::kable(assoc, digits = 3, caption = "Medidas de associação entre G1 e G3")
+```
+
+A correlação de Pearson é **`r round(cor(dados$G1,dados$G3), 3)`** e a de Spearman é **`r round(cor(dados$G1,dados$G3,method="spearman"), 3)`**. `r if (abs(cor(dados$G1,dados$G3)) > .7) "Pearson indica uma associação linear forte" else if (abs(cor(dados$G1,dados$G3)) > .4) "Pearson indica uma associação linear moderada" else "Pearson indica uma associação linear fraca"`; o sinal `r if(cor(dados$G1,dados$G3)>0) "positivo" else "negativo"` indica que notas maiores em G1 tendem a ocorrer com notas `r if(cor(dados$G1,dados$G3)>0) "maiores" else "menores"` em G3. A comparação com Spearman ajuda a avaliar se a tendência monotônica é semelhante. Correlação não implica causalidade.
+
+# 5. Associação entre uma variável qualitativa e uma quantitativa
+
+Comparamos G3 entre as escolas. A tabela reúne tamanho do grupo, média, mediana, desvio padrão, quartis e amplitude interquartil.
+
+```{r}
+resumo_escola <- do.call(rbind, lapply(split(dados$G3, dados$school), function(z) {
+  data.frame(n=length(z), media=mean(z), mediana=median(z), desvio_padrao=sd(z),
+             Q1=unname(quantile(z,.25)), Q3=unname(quantile(z,.75)), AIQ=IQR(z))
+}))
+resumo_escola$escola <- rownames(resumo_escola)
+rownames(resumo_escola) <- NULL
+resumo_escola <- resumo_escola[, c("escola","n","media","mediana","desvio_padrao","Q1","Q3","AIQ")]
+knitr::kable(resumo_escola, digits=2, caption="Resumo de G3 por escola")
+```
+
+```{r}
+ggplot(dados, aes(x=school, y=G3, fill=school)) +
+  geom_boxplot(alpha=.75, outlier.color="#C44E52") +
+  labs(x="Escola", y="Nota final (G3)", title="Distribuição de G3 por escola") +
+  theme_minimal() + theme(legend.position="none")
+```
+
+```{r}
+ggplot(dados, aes(x=G3, color=school, fill=school)) +
+  geom_density(alpha=.18, adjust=1.1) +
+  labs(x="Nota final (G3)", y="Densidade", color="Escola", fill="Escola",
+       title="Densidade das notas finais por escola") + theme_minimal()
+```
+
+Calculamos a variância descritiva total usando divisor `n` e a variância intragrupos ponderada pelos tamanhos. A razão `R²` resume a parcela da variabilidade total que, descritivamente, coincide com diferenças entre médias de escolas.
+
+```{r}
+var_total <- mean((dados$G3 - mean(dados$G3))^2)
+var_dentro <- sum(vapply(split(dados$G3, dados$school), function(z) length(z)*mean((z-mean(z))^2), numeric(1))) / nrow(dados)
+r2_escola <- 1 - var_dentro / var_total
+data.frame(variancia_total=var_total, variancia_media_ponderada_dentro=var_dentro,
+           R2=r2_escola, percentual=100*r2_escola)
+```
+
+O `R²` descritivo é **`r round(r2_escola, 3)`** (**`r round(100*r2_escola, 1)`%**). Nesse resumo, essa parcela da variabilidade acompanha as diferenças entre as médias das escolas; o restante permanece dentro das escolas. Esse valor não é evidência de efeito causal da escola. A comparação deve ser interpretada junto às medianas, dispersões, quartis e formatos mostrados nos gráficos.
+
+# 6. Exploração multivariada
+
+## Escalas e padronização
+
+Idade é medida em anos, faltas em contagens e notas em pontos. As escalas e dispersões diferem, então padronizamos `age`, `absences`, `G1`, `G2` e `G3` usando média e desvio padrão amostrais.
+
+```{r}
+vars_multi <- c("age", "absences", "G1", "G2", "G3")
+Z <- scale(dados[, vars_multi])
+verif_padron <- data.frame(variavel=vars_multi,
+                           media=colMeans(Z),
+                           desvio_padrao=apply(Z,2,sd))
+knitr::kable(verif_padron, digits=4, caption="Checagem da padronização")
+```
+
+As médias padronizadas devem ficar próximas de zero e os desvios padrão próximos de um, salvo diferenças de arredondamento.
+
+## Matriz de correlação
+
+```{r}
+mat_cor <- cor(dados[, vars_multi], use="complete.obs")
+knitr::kable(round(mat_cor,3), caption="Correlação de Pearson entre as cinco variáveis")
+```
+
+```{r}
+cor_long <- as.data.frame(as.table(mat_cor))
+ggplot(cor_long, aes(Var1, Var2, fill=Freq)) + geom_tile(color="white") +
+  geom_text(aes(label=sprintf("%.2f",Freq)), size=4) +
+  scale_fill_gradient2(low="#B2182B", mid="white", high="#2166AC", midpoint=0, limits=c(-1,1)) +
+  labs(x=NULL,y=NULL,fill="Correlação",title="Mapa de calor das correlações") +
+  theme_minimal() + theme(axis.text.x=element_text(angle=35,hjust=1))
+```
+
+```{r}
+painel_hist <- function(x, ...) {
+  usr <- par("usr"); on.exit(par(usr = usr))
+  par(usr = c(usr[1:2], 0, 1.5))
+  h <- hist(x, plot = FALSE, breaks = "FD")
+  if (length(h$counts)) {
+    h$counts <- h$counts / max(h$counts)
+    rect(h$breaks[-length(h$breaks)], 0, h$breaks[-1], h$counts,
+         col = "#A9CBE8", border = "white")
+  }
+}
+painel_cor <- function(x, y, ...) {
+  r <- cor(x, y, use = "complete.obs")
+  par(usr = c(0, 1, 0, 1))
+  text(.5, .5, sprintf("r = %.2f", r),
+       cex = .8 + .7 * abs(r), col = if (r >= 0) "#2166AC" else "#B2182B")
+}
+painel_disp <- function(x, y, ...) {
+  points(jitter(x, amount = .12), jitter(y, amount = .12),
+         pch = 16, cex = .45, col = adjustcolor("#2878B5", alpha.f = .24))
+  abline(lm(y ~ x), col = "#C44E52", lwd = 1.5)
+}
+pairs(dados[, vars_multi],
+      lower.panel = painel_disp,
+      upper.panel = painel_cor,
+      diag.panel = painel_hist,
+      main = "Matriz de relações entre idade, faltas e notas")
+```
+
+Na diagonal, os histogramas mostram a distribuição de cada variável; abaixo dela, os pontos mostram pares de valores com uma linha de tendência; acima, apresentamos a correlação de Pearson. O pequeno deslocamento aleatório dos pontos serve apenas para revelar observações que coincidem por serem valores inteiros.
+
+```{r}
+idx_cor <- which(upper.tri(mat_cor), arr.ind=TRUE)
+pares <- data.frame(var1=rownames(mat_cor)[idx_cor[,1]],
+                    var2=colnames(mat_cor)[idx_cor[,2]],
+                    correlacao=mat_cor[idx_cor])
+par_maior <- pares[which.max(pares$correlacao),]
+par_menor <- pares[which.min(pares$correlacao),]
+knitr::kable(pares[order(-abs(pares$correlacao)),], digits=3,
+             caption="Pares de variáveis ordenados pela magnitude da correlação")
+```
+
+O maior valor positivo é entre **`r par_maior$var1`** e **`r par_maior$var2`** (`r round(par_maior$correlacao,3)`). O menor valor da matriz é entre **`r par_menor$var1`** e **`r par_menor$var2`** (`r round(par_menor$correlacao,3)`). Correlações altas entre períodos letivos sugerem que as notas contêm informação semelhante sobre o desempenho; idade e faltas acrescentam dimensões diferentes. Essas relações são descritivas.
+
+## Dispersão padronizada e distâncias entre estudantes
+
+O gráfico a seguir resume a dispersão de cada variável na mesma escala padronizada. Cada caixa cobre o intervalo entre o primeiro e o terceiro quartis; os pontos além dos bigodes indicam valores potencialmente atípicos segundo o critério usual do boxplot.
+
+```{r}
+z_longo <- data.frame(valor = as.vector(Z),
+                      variavel = factor(rep(vars_multi, each = nrow(Z)), levels = vars_multi))
+ggplot(z_longo, aes(x = variavel, y = valor, fill = variavel)) +
+  geom_boxplot(width = .62, outlier.alpha = .35, show.legend = FALSE) +
+  geom_hline(yintercept = 0, color = "gray45", linetype = "dashed") +
+  labs(x = "Variável", y = "Valor padronizado (z-score)",
+       title = "Dispersão das variáveis após padronização") +
+  theme_minimal() + theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+Como há 649 linhas, calculamos a matriz de distâncias euclidianas após padronização e identificamos vizinhos e observações mais afastadas para uma linha de referência. A identificação abaixo é pelo número da linha no arquivo, não por nome de estudante.
+
+```{r}
+distancias <- as.matrix(dist(Z))
+diag(distancias) <- Inf
+ref <- 1L
+proximos <- order(distancias[ref,])[1:3]
+distantes <- order(distancias[ref,], decreasing=TRUE)[1:3]
+resultado_dist <- data.frame(
+  grupo=c(rep("Três mais próximas",3), rep("Três mais distantes",3)),
+  linha=c(proximos, distantes),
+  distancia_euclidiana=c(distancias[ref, proximos],distancias[ref,distantes]))
+knitr::kable(resultado_dist, digits=3,
+             caption=paste("Distâncias da observação de referência (linha",ref,")"))
+```
+
+Uma distância menor indica perfis mais próximos considerando conjuntamente idade, faltas e as três notas, com cada variável na mesma escala padronizada. A distância não indica semelhança em características que não foram incluídas.
+
+# 7. Síntese integrada
+
+No conjunto de `r N` estudantes, a nota final G3 teve média **`r round(mean(dados$G3),2)`** e mediana **`r median(dados$G3)`**. O boxplot sinalizou **`r sum(dados$G3 < quantile(dados$G3,.25)-1.5*IQR(dados$G3) | dados$G3 > quantile(dados$G3,.75)+1.5*IQR(dados$G3))`** valores potencialmente atípicos pelo critério de 1,5 IQR. Entre as variáveis qualitativas escola e residência, o V de Cramér foi **`r round(v_cramer,3)`**, devendo ser lido em conjunto com as proporções condicionais. A associação entre G1 e G3 foi **`r round(cor(dados$G1,dados$G3),3)`** pela correlação de Pearson. As distribuições por escola devem ser comparadas a partir dos resumos e gráficos; o `R²` descritivo foi **`r round(r2_escola,3)`**. Na exploração multivariada, a correlação mais alta foi entre `r par_maior$var1` e `r par_maior$var2`.
+
+Esses resultados descrevem somente os registros deste banco e não permitem concluir que as variáveis causam mudanças nas notas. Uma limitação é que informações não medidas neste arquivo podem estar relacionadas tanto às características dos estudantes quanto ao desempenho. Além disso, a análise depende das definições e da qualidade das variáveis fornecidas na base.
+
+# 8. Reprodutibilidade
+
+O documento foi escrito em Quarto (`.qmd`) com código R junto aos resultados. Para reproduzir, mantenha `relatorio_aed.qmd` e `student-por.csv` na mesma pasta, instale R, Quarto e o pacote `ggplot2`, e execute `quarto render relatorio_aed.qmd`. O HTML gerado contém tabelas, gráficos e o código usado.
+
+# 9. Declaração de uso de Inteligência Artificial
+
+Foi utilizado o ChatGPT como apoio para interpretar o enunciado, estruturar este arquivo Quarto e elaborar trechos de código R e texto explicativo. Nesta conversa, foi solicitado que o trabalho fosse preparado a partir do PDF e do banco de dados, e depois houve concordância com a preparação de uma versão que declare o uso de IA. O código foi escrito para usar `student-por.csv`, calcular as medidas pedidas e produzir gráficos e tabelas a partir dos dados. A inspeção inicial do CSV confirmou 649 registros e 33 variáveis; o código ainda precisa ser renderizado em R/Quarto. Os integrantes permanecem responsáveis pelas análises e conclusões apresentadas.
+
+# Referências
+
+UCI MACHINE LEARNING REPOSITORY. *Student Performance*. Disponível em: <https://archive.ics.uci.edu/dataset/320/student+performance>. Acesso em: 6 dez. 2026.
